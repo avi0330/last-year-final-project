@@ -1,0 +1,747 @@
+const Booking = require("../models/Booking.js");
+const Category = require("../models/Category.js");
+const Room = require("../models/Room.js");
+const mongoose = require('mongoose');
+
+// Dynamic tax rates - can be modified as needed
+const TAX_RATES = {
+  cgstRate: 0.025, // 2.5%
+  sgstRate: 0.025  // 2.5%
+};
+
+// 🔹 Generate unique GRC number
+const generateGRC = async () => {
+  let grcNo, exists = true;
+  while (exists) {
+    const rand = Math.floor(1000 + Math.random() * 9000);
+    grcNo = `GRC-${rand}`;
+    exists = await Booking.findOne({ grcNo });
+  }
+  return grcNo;
+};
+
+// Book a room for a category (single or multiple)
+exports.bookRoom = async (req, res) => {
+  try {
+    const handleBooking = async (categoryId, selectedRooms, extraDetails = {}) => {
+      const category = await Category.findById(categoryId);
+      if (!category) throw new Error(`Category not found: ${categoryId}`);
+
+      // If selectedRooms is provided, use those specific rooms
+      let roomsToBook = [];
+      if (selectedRooms && Array.isArray(selectedRooms) && selectedRooms.length > 0) {
+        // Get the specific rooms that were selected
+        const roomIds = selectedRooms.map(room => room._id);
+        roomsToBook = await Room.find({ _id: { $in: roomIds }, status: 'available' });
+        
+        if (roomsToBook.length !== selectedRooms.length) {
+          throw new Error(`Some selected rooms are no longer available`);
+        }
+      } else {
+        // Fallback to old behavior - get any available rooms
+        const count = extraDetails.numberOfRooms || 1;
+        roomsToBook = await Room.find({ categoryId: categoryId, status: 'available' }).limit(count);
+        
+        if (roomsToBook.length < count) {
+          throw new Error(`Not enough available rooms in ${category.name}`);
+        }
+      }
+
+      const grcNo = await generateGRC();
+      const bookedRoomNumbers = roomsToBook.map(room => room.room_number);
+
+      // Calculate tax amounts using dynamic rates
+      let taxableAmount = extraDetails.rate || 0; // Input rate is the taxable amount
+      
+      // Add extra bed charges if applicable
+      if (extraDetails.extraBed && extraDetails.extraBedCharge) {
+        taxableAmount += extraDetails.extraBedCharge;
+      }
+      
+      const cgstAmount = taxableAmount * TAX_RATES.cgstRate;
+      const sgstAmount = taxableAmount * TAX_RATES.sgstRate;
+      const totalRate = taxableAmount + cgstAmount + sgstAmount; // Total with taxes
+
+      // Process room guest details
+      let roomGuestDetails = [];
+      if (extraDetails.roomGuestDetails && Array.isArray(extraDetails.roomGuestDetails)) {
+        roomGuestDetails = extraDetails.roomGuestDetails;
+      } else {
+        // Fallback: create default guest details for each room
+        roomGuestDetails = bookedRoomNumbers.map(roomNum => ({
+          roomNumber: roomNum,
+          adults: extraDetails.noOfAdults || 1,
+          children: extraDetails.noOfChildren || 0
+        }));
+      }
+
+      // Process room rates from the roomRates array sent from frontend
+      let roomRates = [];
+      if (extraDetails.roomRates && Array.isArray(extraDetails.roomRates)) {
+        roomRates = extraDetails.roomRates;
+      } else {
+        // Fallback: create from room numbers and rate data
+        if (bookedRoomNumbers && bookedRoomNumbers.length > 0) {
+          const totalRate = extraDetails.rate || 0;
+          const ratePerRoom = totalRate / bookedRoomNumbers.length;
+          
+          roomRates = bookedRoomNumbers.map(roomNumber => ({
+            roomNumber: roomNumber,
+            customRate: ratePerRoom
+          }));
+        }
+      }
+
+      // Calculate total adults and children across all rooms
+      const totalAdults = roomGuestDetails.reduce((sum, room) => sum + (room.adults || 1), 0);
+      const totalChildren = roomGuestDetails.reduce((sum, room) => sum + (room.children || 0), 0);
+
+      // Create single booking document for all rooms
+      const booking = new Booking({
+        grcNo,
+        categoryId,
+        bookingDate: extraDetails.bookingDate || new Date(),
+        numberOfRooms: roomsToBook.length,
+        isActive: true,
+        checkInDate: extraDetails.checkInDate,
+        checkOutDate: extraDetails.checkOutDate,
+        days: extraDetails.days,
+        timeIn: extraDetails.timeIn,
+        timeOut: extraDetails.timeOut,
+
+        salutation: extraDetails.salutation,
+        name: extraDetails.name,
+        age: extraDetails.age,
+        gender: extraDetails.gender,
+        address: extraDetails.address,
+        city: extraDetails.city,
+        nationality: extraDetails.nationality,
+        mobileNo: extraDetails.mobileNo,
+        email: extraDetails.email,
+        phoneNo: extraDetails.phoneNo,
+        birthDate: extraDetails.birthDate,
+        anniversary: extraDetails.anniversary,
+
+        companyName: extraDetails.companyName,
+        companyGSTIN: extraDetails.companyGSTIN,
+
+        idProofType: extraDetails.idProofType,
+        idProofNumber: extraDetails.idProofNumber,
+        idProofImageUrl: extraDetails.idProofImageUrl,
+        idProofImageUrl2: extraDetails.idProofImageUrl2,
+        photoUrl: extraDetails.photoUrl,
+
+        roomNumber: bookedRoomNumbers.join(','), // Store all room numbers as comma-separated string
+        planPackage: extraDetails.planPackage,
+        noOfAdults: totalAdults,
+        noOfChildren: totalChildren,
+        roomGuestDetails: roomGuestDetails,
+        roomRates: roomRates,
+        extraBed: extraDetails.extraBed || false,
+        extraBedCharge: extraDetails.extraBedCharge || 0,
+        rate: totalRate, // Total amount including taxes
+        taxableAmount: taxableAmount,
+        cgstAmount: cgstAmount,
+        sgstAmount: sgstAmount,
+        cgstRate: TAX_RATES.cgstRate,
+        sgstRate: TAX_RATES.sgstRate,
+        taxIncluded: extraDetails.taxIncluded,
+        serviceCharge: extraDetails.serviceCharge,
+
+        arrivedFrom: extraDetails.arrivedFrom,
+        destination: extraDetails.destination,
+        remark: extraDetails.remark,
+        businessSource: extraDetails.businessSource,
+        marketSegment: extraDetails.marketSegment,
+        purposeOfVisit: extraDetails.purposeOfVisit,
+
+        discountPercent: extraDetails.discountPercent,
+        discountRoomSource: extraDetails.discountRoomSource,
+
+        paymentMode: extraDetails.paymentMode,
+        paymentStatus: extraDetails.paymentStatus || 'Pending',
+
+        bookingRefNo: extraDetails.bookingRefNo,
+
+        mgmtBlock: extraDetails.mgmtBlock,
+        billingInstruction: extraDetails.billingInstruction,
+
+        temperature: extraDetails.temperature,
+
+        fromCSV: extraDetails.fromCSV,
+        epabx: extraDetails.epabx,
+        vip: extraDetails.vip || false,
+
+        status: extraDetails.status || 'Booked',
+        categoryId: category._id
+      });
+
+      await booking.save();
+
+      // Set all rooms status to 'booked'
+      for (const room of roomsToBook) {
+        room.status = 'booked';
+        await room.save();
+      }
+
+      return [booking]; // Return array with single booking containing all rooms
+    };
+
+    // 🔹 Multiple Bookings
+    if (Array.isArray(req.body.bookings)) {
+      const results = [];
+      for (const item of req.body.bookings) {
+        const { categoryId, count, ...extraDetails } = item;
+        const bookings = await handleBooking(categoryId, count, extraDetails);
+        results.push(...bookings);
+      }
+      return res.status(201).json({ success: true, booked: results });
+    }
+
+    // 🔹 Single Booking
+    const {
+      categoryId,
+      count,
+      selectedRooms,
+      ...extraDetails
+    } = req.body;
+
+    if (!categoryId) return res.status(400).json({ error: 'categoryId is required' });
+
+    const bookings = await handleBooking(categoryId, selectedRooms, extraDetails);
+
+    return res.status(201).json({ success: true, booked: bookings });
+
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+};
+
+// 🔹 Get all bookings
+exports.getBookings = async (req, res) => {
+  try {
+    const filter = req.query.all === 'true' ? {} : { isActive: true };
+    const bookings = await Booking.find(filter).populate('categoryId');
+
+    // Map bookings to ensure safe access to category properties
+    const safeBookings = bookings.map(booking => {
+      const bookingObj = booking.toObject();
+      if (!bookingObj.categoryId) {
+        bookingObj.categoryId = { name: 'Unknown' };
+      }
+      return bookingObj;
+    });
+
+    res.json(safeBookings);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+// 🔹 Get bookings by category
+
+exports.getBookingsByCategory = async (req, res) => {
+  try {
+    const { categoryId } = req.params;
+    console.log("Received categoryId:", categoryId);
+
+    // Convert categoryId param to ObjectId
+    const mongooseCategoryId = new mongoose.Types.ObjectId(categoryId);
+
+    // Query bookings for that categoryId
+    const bookings = await Booking.find({ categoryId: mongooseCategoryId }).populate('categoryId');
+
+    res.json(bookings);
+  } catch (error) {
+    console.error("Error:", error);
+    res.status(500).json({ error: error.message });
+  }
+};
+
+// 🔹 Checkout booking (enhanced process)
+exports.checkoutBooking = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    const booking = await Booking.findById(bookingId);
+    if (!booking) return res.status(404).json({ error: 'Booking not found' });
+
+    if (booking.status !== 'Checked In') {
+      return res.status(400).json({ error: 'Only checked-in bookings can be checked out' });
+    }
+
+    // Update booking status to 'Checked Out'
+    booking.status = 'Checked Out';
+    await booking.save();
+
+    // Handle multiple room numbers (comma-separated)
+    const roomNumbers = booking.roomNumber.split(',').map(num => num.trim());
+    let updatedRooms = 0;
+
+    for (const roomNum of roomNumbers) {
+      // Find the room associated with this booking - try multiple approaches
+      let room = await Room.findOne({ room_number: roomNum });
+      
+      if (!room) {
+        room = await Room.findOne({ room_number: String(roomNum) });
+      }
+      
+      if (!room && booking.categoryId) {
+        room = await Room.findOne({
+          categoryId: booking.categoryId,
+          room_number: roomNum
+        });
+      }
+
+      if (room) {
+        // Set Room.status to 'available' when checking out
+        room.status = 'available';
+        await room.save();
+        updatedRooms++;
+        console.log(`Room ${room.room_number} set to available after checkout`);
+      } else {
+        console.log(`Warning: Could not find room ${roomNum} to update status`);
+      }
+    }
+
+    res.json({
+      success: true,
+      message: `Checkout completed. ${updatedRooms} room(s) are now available.`,
+      booking,
+      roomsUpdated: updatedRooms,
+      totalRooms: roomNumbers.length
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+// 🔹 Unbook (soft delete)
+exports.deleteBooking = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    const booking = await Booking.findById(bookingId);
+    if (!booking) return res.status(404).json({ error: 'Booking not found' });
+
+    // Even if booking is already inactive, proceed with room status update
+    if (!booking.isActive) {
+      console.log('Note: Booking was already inactive, proceeding with room status update');
+    } else {
+      booking.isActive = false;
+      await booking.save();
+    }
+
+    // Handle multiple room numbers (comma-separated)
+    const roomNumbers = booking.roomNumber.split(',').map(num => num.trim());
+    let updatedRooms = 0;
+
+    for (const roomNum of roomNumbers) {
+      // Find the room associated with this booking - try multiple approaches
+      let room = await Room.findOne({ room_number: roomNum });
+      
+      if (!room) {
+        room = await Room.findOne({ room_number: String(roomNum) });
+      }
+      
+      if (!room && booking.categoryId) {
+        room = await Room.findOne({
+          categoryId: booking.categoryId,
+          room_number: roomNum
+        });
+      }
+
+      if (room) {
+        // Set Room.status to 'available' when unbooking
+        room.status = 'available';
+        await room.save();
+        updatedRooms++;
+        console.log(`Room ${room.room_number} set to available after cancellation`);
+      } else {
+        console.log(`Warning: Could not find room ${roomNum} to update status`);
+      }
+    }
+
+    res.json({
+      success: true,
+      message: `Booking cancelled. ${updatedRooms} room(s) are now available.`,
+      roomsUpdated: updatedRooms,
+      totalRooms: roomNumbers.length
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+// 🔹 PERMANENT DELETE
+exports.permanentlyDeleteBooking = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    const deleted = await Booking.findByIdAndDelete(bookingId);
+    if (!deleted) return res.status(404).json({ error: 'Booking not found' });
+
+    res.json({ success: true, message: 'Booking permanently deleted' });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+// 🔹 Update booking
+exports.updateBooking = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    const updates = req.body;
+
+    // Fields that cannot be updated directly
+    const restrictedFields = ['isActive', 'bookingRefNo', 'createdAt', '_id', 'grcNo'];
+    restrictedFields.forEach(field => delete updates[field]);
+
+    const booking = await Booking.findById(bookingId);
+    if (!booking) return res.status(404).json({ error: 'Booking not found' });
+
+    // Handle room changes if selectedRooms is provided
+    if (updates.selectedRooms && Array.isArray(updates.selectedRooms)) {
+      const oldRoomNumbers = booking.roomNumber ? booking.roomNumber.split(',').map(num => num.trim()) : [];
+      const newRoomNumbers = updates.selectedRooms.map(room => room.room_number);
+      
+      // Set old rooms to available
+      for (const roomNum of oldRoomNumbers) {
+        const room = await Room.findOne({ room_number: roomNum });
+        if (room) {
+          room.status = 'available';
+          await room.save();
+        }
+      }
+      
+      // Set new rooms to booked
+      for (const roomNum of newRoomNumbers) {
+        const room = await Room.findOne({ room_number: roomNum });
+        if (room) {
+          room.status = 'booked';
+          await room.save();
+        }
+      }
+      
+      // Update booking with new room numbers
+      booking.roomNumber = newRoomNumbers.join(',');
+      booking.numberOfRooms = newRoomNumbers.length;
+      
+      // Remove selectedRooms from updates to avoid saving it to booking
+      delete updates.selectedRooms;
+    }
+
+    // Update allowed simple fields directly on booking document
+    const simpleFields = [
+      'salutation', 'name', 'age', 'gender', 'address', 'city', 'nationality',
+      'mobileNo', 'email', 'phoneNo', 'birthDate', 'anniversary',
+
+      'companyName', 'companyGSTIN',
+
+      'idProofType', 'idProofNumber', 'idProofImageUrl', 'idProofImageUrl2', 'photoUrl',
+
+      'roomNumber', 'planPackage', 'noOfAdults', 'noOfChildren', 'roomGuestDetails', 'roomRates', 'extraBed', 'extraBedCharge', 'rate', 'taxableAmount', 'cgstAmount', 'sgstAmount', 'cgstRate', 'sgstRate', 'taxIncluded', 'serviceCharge',
+
+      'arrivedFrom', 'destination', 'remark', 'businessSource', 'marketSegment', 'purposeOfVisit',
+
+      'discountPercent', 'discountRoomSource',
+
+      'paymentMode', 'paymentStatus',
+
+      'bookingRefNo', 'mgmtBlock', 'billingInstruction',
+
+      'temperature', 'fromCSV', 'epabx', 'vip',
+
+      'status', 'categoryId',
+
+      'bookingDate', 'numberOfRooms', 'checkInDate', 'checkOutDate', 'days', 'timeIn', 'timeOut'
+    ];
+
+    simpleFields.forEach(field => {
+      if (typeof updates[field] !== 'undefined') {
+        booking[field] = updates[field];
+      }
+    });
+
+    // Extension History (for updates related to extension)
+    if (updates.extendedCheckOut) {
+      const originalCheckIn = booking.checkInDate;
+      const originalCheckOut = booking.checkOutDate;
+
+      booking.extensionHistory.push({
+        originalCheckIn,
+        originalCheckOut,
+        extendedCheckOut: new Date(updates.extendedCheckOut),
+        reason: updates.reason,
+        additionalAmount: updates.additionalAmount,
+        paymentMode: updates.paymentMode,
+        approvedBy: updates.approvedBy
+      });
+
+      booking.checkOutDate = new Date(updates.extendedCheckOut);
+
+      if (updates.additionalAmount) {
+        booking.rate = (booking.rate || 0) + updates.additionalAmount;
+      }
+    }
+
+    await booking.save();
+
+    res.json({
+      success: true,
+      message: 'Booking updated successfully',
+      booking
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+// 🔹 Extend booking stay
+exports.extendBooking = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    const { extendedCheckOut, reason, additionalAmount, paymentMode, approvedBy } = req.body;
+
+    const booking = await Booking.findById(bookingId);
+    if (!booking) return res.status(404).json({ error: 'Booking not found' });
+
+    if (!booking.isActive) {
+      return res.status(400).json({ error: 'Cannot extend inactive booking' });
+    }
+
+    const originalCheckIn = booking.checkInDate;
+    const originalCheckOut = booking.checkOutDate;
+
+    // Add to extension history
+    booking.extensionHistory.push({
+      originalCheckIn,
+      originalCheckOut,
+      extendedCheckOut: new Date(extendedCheckOut),
+      reason,
+      additionalAmount,
+      paymentMode,
+      approvedBy
+    });
+
+    // Update checkout date
+    booking.checkOutDate = new Date(extendedCheckOut);
+
+    // Update rate if additionalAmount provided
+    if (additionalAmount) {
+      booking.rate = (booking.rate || 0) + additionalAmount;
+    }
+
+    await booking.save();
+
+    res.json({
+      success: true,
+      message: 'Booking extended successfully',
+      booking
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+// Get booking by GRC Number
+exports.getBookingByGRC = async (req, res) => {
+  try {
+    const { grcNo } = req.params;
+
+    const booking = await Booking.findOne({ grcNo }).populate('categoryId');
+
+    if (!booking) {
+      return res.status(404).json({ error: 'Booking not found with given GRC' });
+    }
+
+    const result = booking.toObject();
+    if (!result.categoryId) {
+      result.categoryId = { name: 'Unknown' };
+    }
+
+    res.json({ success: true, booking: result });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+exports.getDetailsByGrc = async (req, res) => {
+  try {
+    const { grcNo } = req.params;
+
+    const record = await Booking.findOne({ grcNo });
+
+    if (!record) {
+      return res.status(404).json({ message: "No booking found for this GRC" });
+    }
+
+    res.json(record);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// Get customer details by GRC for returning customers (new booking)
+exports.getCustomerDetailsByGRC = async (req, res) => {
+  try {
+    const { grcNo } = req.params;
+
+    const booking = await Booking.findOne({ grcNo }).populate('categoryId');
+
+    if (!booking) {
+      return res.status(404).json({ error: 'No customer found with given GRC' });
+    }
+
+    // Extract only customer-related fields, not booking-specific data
+    const customerDetails = {
+      // Customer personal details
+      salutation: booking.salutation,
+      name: booking.name,
+      age: booking.age,
+      gender: booking.gender,
+      address: booking.address,
+      city: booking.city,
+      nationality: booking.nationality,
+      mobileNo: booking.mobileNo,
+      email: booking.email,
+      phoneNo: booking.phoneNo,
+      birthDate: booking.birthDate,
+      anniversary: booking.anniversary,
+      
+      // Company details
+      companyName: booking.companyName,
+      companyGSTIN: booking.companyGSTIN,
+      
+      // ID proof details
+      idProofType: booking.idProofType,
+      idProofNumber: booking.idProofNumber,
+      idProofImageUrl: booking.idProofImageUrl,
+      idProofImageUrl2: booking.idProofImageUrl2,
+      
+      // Photo and preferences
+      photoUrl: booking.photoUrl,
+      vip: booking.vip,
+      
+      // Original GRC for reference
+      originalGRC: booking.grcNo
+    };
+
+    res.json({ 
+      success: true, 
+      customerDetails,
+      message: `Customer details found for GRC ${grcNo}` 
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+// Search customers by name or mobile for quick lookup
+exports.searchCustomers = async (req, res) => {
+  try {
+    const { query } = req.query;
+    
+    if (!query || query.trim().length < 2) {
+      return res.status(400).json({ error: 'Search query must be at least 2 characters' });
+    }
+
+    const searchRegex = new RegExp(query.trim(), 'i');
+    
+    const customers = await Booking.find({
+      $or: [
+        { name: searchRegex },
+        { mobileNo: searchRegex },
+        { email: searchRegex },
+        { grcNo: searchRegex }
+      ]
+    }).select('grcNo name mobileNo email createdAt').sort({ createdAt: -1 }).limit(10);
+
+    res.json({ success: true, customers });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+
+// Get booking by Booking ID
+exports.getBookingById = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+
+    const booking = await Booking.findById(bookingId).populate('categoryId');
+
+    if (!booking) {
+      return res.status(404).json({ error: 'Booking not found' });
+    }
+
+    const result = booking.toObject();
+    if (!result.categoryId) {
+      result.categoryId = { name: 'Unknown' };
+    }
+
+    res.json({ success: true, booking: result });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+// Get booking history with invoices
+exports.getBookingHistory = async (req, res) => {
+  try {
+    const Invoice = require('../models/Invoice');
+    
+    const bookings = await Booking.find({
+      status: { $in: ['Booked', 'Checked In', 'Checked Out'] }
+    }).populate('categoryId').sort({ createdAt: -1 });
+
+    const bookingHistory = await Promise.all(
+      bookings.map(async (booking) => {
+        const invoices = await Invoice.find({ bookingId: booking._id });
+        return {
+          ...booking.toObject(),
+          invoices
+        };
+      })
+    );
+
+    res.json({ success: true, bookings: bookingHistory });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+// Fix room availability - utility function to sync room status with booking status
+exports.fixRoomAvailability = async (req, res) => {
+  try {
+    // Find all rooms that are marked as 'booked'
+    const bookedRooms = await Room.find({ status: 'booked' });
+    
+    let fixedCount = 0;
+    
+    for (const room of bookedRooms) {
+      // Check if there's an active booking for this room (handle comma-separated room numbers)
+      const activeBooking = await Booking.findOne({
+        $or: [
+          { roomNumber: room.room_number },
+          { roomNumber: { $regex: new RegExp(`(^|,)\\s*${room.room_number}\\s*(,|$)`) } }
+        ],
+        status: { $in: ['Booked', 'Checked In'] },
+        isActive: true
+      });
+      
+      // If no active booking found, make room available
+      if (!activeBooking) {
+        room.status = 'available';
+        await room.save();
+        fixedCount++;
+        console.log(`Fixed room ${room.room_number} - set to available`);
+      }
+    }
+    
+    res.json({
+      success: true,
+      message: `Fixed ${fixedCount} rooms that were incorrectly marked as booked`,
+      fixedCount
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};

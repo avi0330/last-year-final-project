@@ -1,0 +1,1426 @@
+import React, { useState, useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useAppContext } from '../../context/AppContext';
+import { showToast } from '../../utils/toaster';
+import {
+  FaUser,
+  FaPhone,
+  FaCity,
+  FaMapMarkedAlt,
+  FaBuilding,
+  FaGlobe,
+  FaRegAddressCard,
+  FaMobileAlt,
+  FaEnvelope,
+  FaMoneyCheckAlt,
+  FaCalendarAlt,
+  FaClock,
+  FaDoorOpen,
+  FaUsers,
+  FaConciergeBell,
+  FaInfoCircle,
+  FaSuitcase,
+  FaComments,
+  FaFileInvoiceDollar,
+  FaCheckCircle,
+  FaSignInAlt,
+  FaPassport,
+  FaIdCard,
+  FaCreditCard,
+  FaCashRegister,
+  FaAddressBook,
+  FaRegListAlt,
+  FaRegUser,
+  FaRegCalendarPlus,
+  FaRegCheckCircle,
+  FaRegTimesCircle,
+  FaRegUserCircle,
+  FaRegCreditCard,
+  FaRegStar,
+  FaRegFlag,
+  FaRegEdit,
+  FaRegClone,
+  FaRegCommentDots,
+  FaRegFileAlt,
+  FaRegCalendarCheck,
+  FaRegCalendarTimes,
+  FaRegMap,
+  FaHotel,
+  FaTimes,
+} from "react-icons/fa";
+
+// Apply golden theme
+const themeStyles = `
+  :root {
+    --color-primary: hsl(45, 70%, 50%);
+    --color-secondary: hsl(45, 71%, 69%);
+    --color-accent: hsl(45, 100%, 80%);
+    --color-background: hsl(45, 100%, 95%);
+    --color-text: hsl(45, 100%, 20%);
+    --color-border: hsl(45, 100%, 85%);
+    --color-hover: hsl(45, 80%, 40%);
+  }
+`;
+
+// Inject theme styles
+if (typeof document !== 'undefined') {
+  const styleElement = document.createElement('style');
+  styleElement.textContent = themeStyles;
+  document.head.appendChild(styleElement);
+}
+
+// Shadcn-like components
+const Button = ({
+  children,
+  onClick,
+  className = "",
+  disabled,
+  type = "button",
+  variant = "default",
+}) => {
+  const baseClasses =
+    "inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 h-9 px-4 py-2";
+  const variants = {
+    default: "bg-[hsl(45,43%,58%)] text-white border border-[hsl(45,43%,58%)] shadow hover:bg-[hsl(45,32%,46%)]",
+    outline:
+      "border border-[hsl(45,100%,85%)] bg-transparent hover:bg-[hsl(45,100%,95%)] hover:text-[hsl(45,100%,20%)]",
+  };
+  return (
+    <button
+      type={type}
+      onClick={onClick}
+      disabled={disabled}
+      className={`${baseClasses} ${variants[variant]} ${className}`}
+    >
+      {children}
+    </button>
+  );
+};
+
+const Input = ({
+  type,
+  placeholder,
+  value,
+  onChange,
+  className = "",
+  ...props
+}) => (
+  <input
+    type={type}
+    placeholder={placeholder}
+    value={value || ""}
+    onChange={onChange}
+    className={`flex h-9 w-full rounded-md border border-gray-300 bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-50 min-w-0 ${className}`}
+    {...props}
+  />
+);
+
+const Label = ({ children, htmlFor, className = "" }) => (
+  <label
+    htmlFor={htmlFor}
+    className={`block text-sm font-medium text-gray-700 ${className}`}
+  >
+    {children}
+  </label>
+);
+
+const Select = ({
+  value,
+  onChange,
+  children,
+  className = "",
+  name,
+  ...props
+}) => (
+  <select
+    value={value}
+    onChange={onChange}
+    name={name}
+    className={`flex h-9 w-full items-center justify-between rounded-md border border-gray-300 bg-transparent px-3 py-2 text-sm shadow-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-50 truncate ${className}`}
+    {...props}
+  >
+    {children}
+  </select>
+);
+
+const Checkbox = ({ id, checked, onChange, className = "" }) => (
+  <input
+    type="checkbox"
+    id={id}
+    checked={checked}
+    onChange={onChange}
+    className={`h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 ${className}`}
+  />
+);
+
+const EditBookingForm = () => {
+  const { axios } = useAppContext();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const editBooking = location.state?.editBooking;
+
+  const [allCategories, setAllCategories] = useState([]);
+  const [allRooms, setAllRooms] = useState([]);
+  const [selectedRooms, setSelectedRooms] = useState([]);
+  const [hasCheckedAvailability, setHasCheckedAvailability] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  const [formData, setFormData] = useState({
+    grcNo: '',
+    reservationId: '',
+    categoryId: '',
+    bookingDate: new Date().toISOString().split('T')[0],
+    numberOfRooms: 1,
+    isActive: true,
+    checkInDate: '',
+    checkOutDate: '',
+    days: 0,
+    timeIn: '12:00',
+    timeOut: '12:00',
+    salutation: 'mr.',
+    name: '',
+    age: '',
+    gender: '',
+    address: '',
+    city: '',
+    nationality: '',
+    mobileNo: '',
+    email: '',
+    phoneNo: '',
+    birthDate: '',
+    anniversary: '',
+    companyName: '',
+    companyGSTIN: '',
+    idProofType: '',
+    idProofNumber: '',
+    idProofImageUrl: '',
+    idProofImageUrl2: '',
+    photoUrl: '',
+    roomNumber: '',
+    planPackage: '',
+    noOfAdults: 1,
+    noOfChildren: 0,
+    roomGuestDetails: [],
+    rate: 0,
+    cgstRate: 2.5,
+    sgstRate: 2.5,
+    taxIncluded: false,
+    serviceCharge: false,
+    arrivedFrom: '',
+    destination: '',
+    remark: '',
+    businessSource: '',
+    marketSegment: '',
+    purposeOfVisit: '',
+    discountPercent: 0,
+    discountRoomSource: 0,
+    paymentMode: '',
+    paymentStatus: 'Pending',
+    bookingRefNo: '',
+    mgmtBlock: 'No',
+    billingInstruction: '',
+    temperature: '',
+    fromCSV: false,
+    epabx: false,
+    vip: false,
+    status: 'Booked'
+  });
+
+  useEffect(() => {
+    if (editBooking) {
+      // Extract category ID properly
+      const categoryId = typeof editBooking.categoryId === 'object' 
+        ? editBooking.categoryId._id || editBooking.categoryId.id
+        : editBooking.categoryId;
+      
+      // Initialize selectedRooms with existing booked rooms
+      if (editBooking.roomNumber) {
+        const existingRoomNumbers = editBooking.roomNumber.split(',').map(num => num.trim());
+        // Create mock room objects for existing rooms
+        const existingRooms = existingRoomNumbers.map(roomNum => ({
+          _id: `existing_${roomNum}`,
+          room_number: roomNum,
+          title: 'Existing Room',
+          price: 0, // Will be updated when real rooms are loaded
+          category: { _id: categoryId }
+        }));
+        setSelectedRooms(existingRooms);
+      }
+      
+      setFormData({
+        grcNo: editBooking.grcNo || '',
+        reservationId: editBooking.reservationId || '',
+        categoryId: categoryId || '',
+        bookingDate: editBooking.bookingDate ? new Date(editBooking.bookingDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+        numberOfRooms: editBooking.numberOfRooms || 1,
+        isActive: editBooking.isActive !== undefined ? editBooking.isActive : true,
+        checkInDate: editBooking.checkInDate ? new Date(editBooking.checkInDate).toISOString().split('T')[0] : '',
+        checkOutDate: editBooking.checkOutDate ? new Date(editBooking.checkOutDate).toISOString().split('T')[0] : '',
+        days: editBooking.days || 0,
+        timeIn: editBooking.timeIn || '12:00',
+        timeOut: editBooking.timeOut || '12:00',
+        salutation: editBooking.salutation || 'mr.',
+        name: editBooking.name || '',
+        age: editBooking.age || '',
+        gender: editBooking.gender || '',
+        address: editBooking.address || '',
+        city: editBooking.city || '',
+        nationality: editBooking.nationality || '',
+        mobileNo: editBooking.mobileNo || '',
+        email: editBooking.email || '',
+        phoneNo: editBooking.phoneNo || '',
+        birthDate: editBooking.birthDate ? new Date(editBooking.birthDate).toISOString().split('T')[0] : '',
+        anniversary: editBooking.anniversary ? new Date(editBooking.anniversary).toISOString().split('T')[0] : '',
+        companyName: editBooking.companyName || '',
+        companyGSTIN: editBooking.companyGSTIN || '',
+        idProofType: editBooking.idProofType || '',
+        idProofNumber: editBooking.idProofNumber || '',
+        idProofImageUrl: editBooking.idProofImageUrl || '',
+        idProofImageUrl2: editBooking.idProofImageUrl2 || '',
+        photoUrl: editBooking.photoUrl || '',
+        roomNumber: editBooking.roomNumber || '',
+        planPackage: editBooking.planPackage || '',
+        noOfAdults: editBooking.noOfAdults || 1,
+        noOfChildren: editBooking.noOfChildren || 0,
+        roomGuestDetails: editBooking.roomGuestDetails || [],
+        extraBedCharge: editBooking.extraBedCharge || 500,
+        rate: editBooking.rate || 0,
+        cgstRate: editBooking.cgstRate ? editBooking.cgstRate * 100 : 2.5,
+        sgstRate: editBooking.sgstRate ? editBooking.sgstRate * 100 : 2.5,
+        taxIncluded: editBooking.taxIncluded || false,
+        serviceCharge: editBooking.serviceCharge || false,
+        arrivedFrom: editBooking.arrivedFrom || '',
+        destination: editBooking.destination || '',
+        remark: editBooking.remark || '',
+        businessSource: editBooking.businessSource || '',
+        marketSegment: editBooking.marketSegment || '',
+        purposeOfVisit: editBooking.purposeOfVisit || '',
+        discountPercent: editBooking.discountPercent || 0,
+        discountRoomSource: editBooking.discountRoomSource || 0,
+        paymentMode: editBooking.paymentMode || '',
+        paymentStatus: editBooking.paymentStatus || 'Pending',
+        bookingRefNo: editBooking.bookingRefNo || '',
+        mgmtBlock: editBooking.mgmtBlock || 'No',
+        billingInstruction: editBooking.billingInstruction || '',
+        temperature: editBooking.temperature || '',
+        fromCSV: editBooking.fromCSV || false,
+        epabx: editBooking.epabx || false,
+        vip: editBooking.vip || false,
+        status: editBooking.status || 'Booked'
+      });
+    } else {
+      navigate('/booking');
+    }
+  }, [editBooking, navigate]);
+
+  const fetchAllData = async () => {
+    try {
+      const [catRes, roomRes] = await Promise.all([
+        axios.get('/api/categories/all'),
+        axios.get('/api/rooms/all'),
+      ]);
+
+      const categories = Array.isArray(catRes.data) ? catRes.data : [];
+      const rooms = Array.isArray(roomRes.data) ? roomRes.data : [];
+
+      setAllRooms(rooms);
+      
+      const categoriesWithCounts = categories.map(category => ({
+        ...category,
+        totalRooms: rooms.filter(room => {
+          return room.category?._id === category._id;
+        }).length,
+        availableRoomsCount: 0,
+      }));
+      setAllCategories(categoriesWithCounts);
+
+    } catch (error) {
+      console.error('Error fetching data:', error);
+    }
+  };
+
+  const handleCheckAvailability = async () => {
+    if (!formData.checkInDate || !formData.checkOutDate) {
+      showToast('Please select both check-in and check-out dates.', 'error');
+      return;
+    }
+    setLoading(true);
+    setHasCheckedAvailability(true);
+    try {
+      const [availabilityResponse, allRoomsResponse] = await Promise.all([
+        axios.get(`/api/rooms/available?checkInDate=${formData.checkInDate}&checkOutDate=${formData.checkOutDate}`),
+        axios.get('/api/rooms/all')
+      ]);
+      
+      const availableCategoriesData = availabilityResponse.data.availableRooms || [];
+      const allRoomsData = allRoomsResponse.data || [];
+
+      const trulyAvailableRooms = [];
+      availableCategoriesData.forEach(cat => {
+        if (cat.rooms && Array.isArray(cat.rooms)) {
+          cat.rooms.forEach(room => {
+            trulyAvailableRooms.push({
+              ...room,
+              category: { _id: cat.category, name: cat.categoryName },
+              categoryId: cat.category
+            });
+          });
+        }
+      });
+
+      const categoryRoomCounts = {};
+      availableCategoriesData.forEach(cat => {
+        categoryRoomCounts[cat.category] = cat.rooms ? cat.rooms.length : 0;
+      });
+
+      const updatedCategories = allCategories.map(cat => ({
+        ...cat,
+        availableRoomsCount: categoryRoomCounts[cat._id] || 0
+      }));
+      setAllCategories(updatedCategories);
+
+      setAllRooms(trulyAvailableRooms);
+
+      if (trulyAvailableRooms.length === 0) {
+        showToast('No rooms available for the selected dates.', 'error');
+      } else {
+        showToast(`Found ${trulyAvailableRooms.length} available rooms.`, 'success');
+      }
+
+    } catch (error) {
+      console.error('Availability check error:', error);
+      showToast(`Failed to check availability: ${error.message}`, 'error');
+      setAllRooms([]);
+      const resetCategories = allCategories.map(cat => ({ ...cat, availableRoomsCount: 0 }));
+      setAllCategories(resetCategories);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCategoryCardClick = (categoryId) => {
+    setFormData(prev => ({ ...prev, categoryId }));
+    setSelectedRooms([]);
+  };
+
+  const handleRoomSelection = (room) => {
+    setSelectedRooms((prev) => {
+      const isSelected = prev.some((r) => r._id === room._id);
+      let newSelectedRooms;
+      if (isSelected) {
+        newSelectedRooms = prev.filter((r) => r._id !== room._id);
+      } else {
+        newSelectedRooms = [...prev, room];
+      }
+      
+      const totalRoomRate = newSelectedRooms.reduce((sum, selectedRoom) => {
+        const rate = selectedRoom.customPrice !== undefined && selectedRoom.customPrice !== '' 
+          ? Number(selectedRoom.customPrice) 
+          : (selectedRoom.price || 0);
+        return sum + rate;
+      }, 0);
+      
+      const days = formData.days || 1;
+      const roomRate = totalRoomRate * days;
+      
+      // Add extra bed charges if applicable
+      const extraBedCharge = formData.extraBed ? Number(formData.extraBedCharge || 0) : 0;
+      const finalTaxableAmount = roomRate + extraBedCharge;
+      
+      // Calculate taxes
+      const cgstAmount = finalTaxableAmount * (formData.cgstRate / 100);
+      const sgstAmount = finalTaxableAmount * (formData.sgstRate / 100);
+      const finalRate = finalTaxableAmount + cgstAmount + sgstAmount;
+      
+      setFormData(prevForm => ({
+        ...prevForm,
+        rate: finalTaxableAmount, // Store taxable amount in rate field
+        roomNumber: newSelectedRooms.map(r => r.room_number).join(','),
+        numberOfRooms: newSelectedRooms.length
+      }));
+      
+      return newSelectedRooms;
+    });
+  };
+
+  const handleRoomGuestChange = (roomNumber, field, value) => {
+    setFormData(prev => {
+      const updatedRoomGuestDetails = prev.roomGuestDetails.map(room => 
+        room.roomNumber === roomNumber 
+          ? { ...room, [field]: Math.max(0, parseInt(value) || 0) }
+          : room
+      );
+      
+      // Recalculate totals
+      const totalAdults = updatedRoomGuestDetails.reduce((sum, room) => sum + room.adults, 0);
+      const totalChildren = updatedRoomGuestDetails.reduce((sum, room) => sum + room.children, 0);
+      
+      return {
+        ...prev,
+        roomGuestDetails: updatedRoomGuestDetails,
+        noOfAdults: totalAdults,
+        noOfChildren: totalChildren
+      };
+    });
+  };
+
+  const roomsForSelectedCategory = allRooms.filter(room => {
+    if (!formData.categoryId) return false;
+    const roomCategoryId = room.category?._id || room.categoryId;
+    const categoryMatch = roomCategoryId === formData.categoryId;
+    const isAvailable = room.status === 'available';
+    const notReserved = !room.is_reserved;
+    return categoryMatch && isAvailable && notReserved;
+  });
+
+  const getCategoryName = (categoryId) => {
+    const category = allCategories.find(cat => cat._id === categoryId);
+    return category && category.name ? category.name : 'Unknown Category';
+  };
+
+  useEffect(() => {
+    fetchAllData();
+  }, []);
+
+  // Update selectedRooms with real room data when allRooms is loaded
+  useEffect(() => {
+    if (allRooms.length > 0 && editBooking?.roomNumber && selectedRooms.length > 0) {
+      const existingRoomNumbers = editBooking.roomNumber.split(',').map(num => num.trim());
+      const realSelectedRooms = allRooms.filter(room => 
+        existingRoomNumbers.includes(room.room_number.toString())
+      );
+      if (realSelectedRooms.length > 0) {
+        setSelectedRooms(realSelectedRooms);
+        
+        // Initialize room guest details if not already present
+        if (!formData.roomGuestDetails || formData.roomGuestDetails.length === 0) {
+          const roomGuestDetails = existingRoomNumbers.map(roomNum => ({
+            roomNumber: roomNum,
+            adults: 1,
+            children: 0
+          }));
+          
+          setFormData(prev => ({
+            ...prev,
+            roomGuestDetails: roomGuestDetails,
+            noOfAdults: roomGuestDetails.reduce((sum, room) => sum + room.adults, 0),
+            noOfChildren: roomGuestDetails.reduce((sum, room) => sum + room.children, 0)
+          }));
+        }
+        
+        // Set custom prices from booking data
+        if (editBooking?.roomRates && Array.isArray(editBooking.roomRates)) {
+          const updatedRooms = realSelectedRooms.map(room => {
+            const roomRate = editBooking.roomRates.find(r => r.roomNumber === room.room_number.toString());
+            return {
+              ...room,
+              customPrice: roomRate ? roomRate.customRate : room.price
+            };
+          });
+          setSelectedRooms(updatedRooms);
+        }
+      }
+    }
+  }, [allRooms, editBooking]);
+
+  useEffect(() => {
+    const checkIn = new Date(formData.checkInDate);
+    const checkOut = new Date(formData.checkOutDate);
+
+    if (!isNaN(checkIn.getTime()) && !isNaN(checkOut.getTime()) && checkOut > checkIn) {
+      const diffTime = Math.abs(checkOut - checkIn);
+      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+      
+      setFormData(prev => ({ 
+        ...prev, 
+        days: diffDays
+      }));
+    } else {
+      setFormData(prev => ({ ...prev, days: 0 }));
+    }
+  }, [formData.checkInDate, formData.checkOutDate]);
+
+  // Recalculate rate when extra bed changes
+  useEffect(() => {
+    if (selectedRooms.length > 0 && formData.days > 0) {
+      const totalRoomRate = selectedRooms.reduce((sum, room) => {
+        const rate = room.customPrice !== undefined && room.customPrice !== '' && room.customPrice !== null
+          ? Number(room.customPrice) 
+          : (room.price || 0);
+        return sum + rate;
+      }, 0);
+      
+      const roomRate = totalRoomRate * formData.days;
+      const extraBedCharge = selectedRooms.reduce((sum, room) => {
+        return sum + (room.extraBed ? (formData.extraBedCharge || 0) * formData.days : 0);
+      }, 0);
+      const finalRate = roomRate + extraBedCharge;
+      
+      setFormData(prev => ({ 
+        ...prev, 
+        rate: finalRate
+      }));
+    }
+  }, [selectedRooms.map(r => `${r.customPrice}-${r.extraBed}`).join(','), formData.days, formData.extraBedCharge]);
+
+  const handleChange = (e) => {
+    const { name, value, type, checked } = e.target;
+    setFormData(prev => ({
+      ...prev,
+      [name]: type === 'checkbox' ? checked : value
+    }));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    
+    try {
+      const updateData = {
+        ...formData,
+        cgstRate: formData.cgstRate / 100,
+        sgstRate: formData.sgstRate / 100,
+        selectedRooms: selectedRooms,
+        roomGuestDetails: formData.roomGuestDetails
+      };
+
+      await axios.put(`/api/bookings/update/${editBooking._id}`, updateData);
+      showToast('Booking updated successfully!', 'success');
+      navigate('/booking');
+    } catch (error) {
+      console.error('Error updating booking:', error);
+      showToast('Failed to update booking', 'error');
+    }
+  };
+
+  const calculateTaxBreakdown = () => {
+    const taxableAmount = Number(formData.rate) || 0; // Rate is the taxable amount
+    const cgstAmount = taxableAmount * (Number(formData.cgstRate) / 100);
+    const sgstAmount = taxableAmount * (Number(formData.sgstRate) / 100);
+    const totalWithTax = taxableAmount + cgstAmount + sgstAmount;
+    
+    return { taxableAmount, cgstAmount, sgstAmount, totalWithTax };
+  };
+
+  const { taxableAmount, cgstAmount, sgstAmount, totalWithTax } = calculateTaxBreakdown();
+
+  return (
+    <div className="min-h-screen" style={{backgroundColor: 'hsl(45, 100%, 95%)'}}>
+      <header className="bg-white shadow-sm">
+        <div className="container mx-auto px-4 py-4 flex items-center justify-between">
+          <h1 className="text-2xl font-bold" style={{color: 'hsl(45, 100%, 20%)'}}>
+            Edit Booking - {formData.name}
+          </h1>
+        </div>
+      </header>
+      <main className="container mx-auto px-4 py-6">
+        <div className="bg-white rounded-xl shadow-md overflow-hidden">
+          <div className="p-6 space-y-8">
+            <form onSubmit={handleSubmit} className="space-y-8">
+              {/* Guest Details Section */}
+              <section className="space-y-4">
+                <div className="flex items-center space-x-3">
+                  <div className="p-2 rounded-full" style={{backgroundColor: 'hsl(45, 100%, 85%)'}}>
+                    <FaUser className="text-lg" style={{color: 'hsl(45, 43%, 58%)'}} />
+                  </div>
+                  <h2 className="text-xl font-semibold" style={{color: 'hsl(45, 100%, 20%)'}}>
+                    Guest Details
+                  </h2>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="grcNo">GRC No.</Label>
+                    <Input
+                      id="grcNo"
+                      name="grcNo"
+                      value={formData.grcNo}
+                      readOnly
+                      className="bg-gray-100 border border-gray-300 rounded-lg cursor-not-allowed"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="salutation">Salutation</Label>
+                    <Select
+                      id="salutation"
+                      name="salutation"
+                      value={formData.salutation}
+                      onChange={handleChange}
+                    >
+                      <option value="mr.">Mr.</option>
+                      <option value="mrs.">Mrs.</option>
+                      <option value="ms.">Ms.</option>
+                      <option value="dr.">Dr.</option>
+                      <option value="other">Other</option>
+                    </Select>
+                  </div>
+                  <div className="space-y-2 sm:col-span-2">
+                    <Label htmlFor="name">
+                      Guest Name <span className="text-red-500">*</span>
+                    </Label>
+                    <Input
+                      id="name"
+                      name="name"
+                      value={formData.name}
+                      onChange={handleChange}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="age">Age</Label>
+                    <Input
+                      id="age"
+                      name="age"
+                      type="number"
+                      value={formData.age}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="gender">Gender</Label>
+                    <Select
+                      id="gender"
+                      name="gender"
+                      value={formData.gender}
+                      onChange={handleChange}
+                    >
+                      <option value="">Select Gender</option>
+                      <option value="Male">Male</option>
+                      <option value="Female">Female</option>
+                      <option value="Other">Other</option>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="mobileNo">Mobile No</Label>
+                    <Input
+                      id="mobileNo"
+                      name="mobileNo"
+                      type="tel"
+                      value={formData.mobileNo}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="phoneNo">Whatsapp No</Label>
+                    <Input
+                      id="phoneNo"
+                      name="phoneNo"
+                      type="tel"
+                      value={formData.phoneNo}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="email">Email</Label>
+                    <Input
+                      id="email"
+                      name="email"
+                      type="email"
+                      value={formData.email}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="birthDate">Date of Birth</Label>
+                    <Input
+                      id="birthDate"
+                      name="birthDate"
+                      type="date"
+                      value={formData.birthDate}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="anniversary">Anniversary Date</Label>
+                    <Input
+                      id="anniversary"
+                      name="anniversary"
+                      type="date"
+                      value={formData.anniversary}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2 sm:col-span-2">
+                    <Label htmlFor="companyName">Company Name</Label>
+                    <Input
+                      id="companyName"
+                      name="companyName"
+                      value={formData.companyName}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="companyGSTIN">Company GSTIN</Label>
+                    <Input
+                      id="companyGSTIN"
+                      name="companyGSTIN"
+                      value={formData.companyGSTIN}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="idProofType">ID Proof Type</Label>
+                    <Select
+                      id="idProofType"
+                      name="idProofType"
+                      value={formData.idProofType}
+                      onChange={handleChange}
+                    >
+                      <option value="">Select ID Proof Type</option>
+                      <option value="Aadhaar">Aadhaar</option>
+                      <option value="PAN">PAN</option>
+                      <option value="Voter ID">Voter ID</option>
+                      <option value="Passport">Passport</option>
+                      <option value="Driving License">Driving License</option>
+                      <option value="Other">Other</option>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="idProofNumber">ID Proof Number</Label>
+                    <Input
+                      id="idProofNumber"
+                      name="idProofNumber"
+                      value={formData.idProofNumber}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2 sm:col-span-2">
+                    <Label htmlFor="address">Address</Label>
+                    <Input
+                      id="address"
+                      name="address"
+                      value={formData.address}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="city">City</Label>
+                    <Input
+                      id="city"
+                      name="city"
+                      value={formData.city}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="nationality">Nationality</Label>
+                    <Input
+                      id="nationality"
+                      name="nationality"
+                      value={formData.nationality}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2 flex items-center gap-2">
+                    <Checkbox
+                      id="vip"
+                      checked={formData.vip}
+                      onChange={(e) => setFormData(prev => ({ ...prev, vip: e.target.checked }))}
+                    />
+                    <Label htmlFor="vip">VIP Guest</Label>
+                  </div>
+                </div>
+              </section>
+
+              {/* Room & Availability Section */}
+              <section className="space-y-4">
+                <div className="flex items-center space-x-3">
+                  <div className="p-2 rounded-full" style={{backgroundColor: 'hsl(45, 100%, 85%)'}}>
+                    <FaHotel className="text-lg" style={{color: 'hsl(45, 43%, 58%)'}} />
+                  </div>
+                  <h2 className="text-xl font-semibold" style={{color: 'hsl(45, 100%, 20%)'}}>
+                    Room & Availability
+                  </h2>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="space-y-2">
+                    <Label htmlFor="checkInDate">Check-in Date</Label>
+                    <Input
+                      id="checkInDate"
+                      name="checkInDate"
+                      type="date"
+                      value={formData.checkInDate}
+                      onChange={handleChange}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="checkOutDate">Check-out Date</Label>
+                    <Input
+                      id="checkOutDate"
+                      name="checkOutDate"
+                      type="date"
+                      value={formData.checkOutDate}
+                      onChange={handleChange}
+                      required
+                    />
+                  </div>
+                  <div className="flex items-end md:col-span-2">
+                    <Button
+                      type="button"
+                      onClick={handleCheckAvailability}
+                      disabled={!formData.checkInDate || !formData.checkOutDate || new Date(formData.checkInDate) >= new Date(formData.checkOutDate)}
+                    >
+                      Check Availability
+                    </Button>
+                  </div>
+                </div>
+
+                {hasCheckedAvailability && (
+                  <div className="mt-6">
+                    <h3 className="text-lg font-medium mb-2 text-gray-700">Room Categories</h3>
+                    {allCategories.length > 0 ? (
+                      <div className="overflow-x-auto">
+                        <table className="min-w-full rounded-xl shadow-sm" style={{ backgroundColor: 'hsl(45, 100%, 95%)', border: '1px solid hsl(45, 100%, 85%)' }}>
+                          <thead style={{ backgroundColor: 'hsl(45, 100%, 90%)' }}>
+                            <tr>
+                              <th className="py-3 px-6 text-left text-xs font-semibold uppercase tracking-wider" style={{ color: 'hsl(45, 100%, 20%)' }}>Category Name</th>
+                              <th className="py-3 px-6 text-left text-xs font-semibold uppercase tracking-wider" style={{ color: 'hsl(45, 100%, 20%)' }}>Availability</th>
+                              <th className="py-3 px-6 text-left text-xs font-semibold uppercase tracking-wider" style={{ color: 'hsl(45, 100%, 20%)' }}>Action</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y" style={{ borderColor: 'hsl(45, 100%, 90%)' }}>
+                            {allCategories.map(cat => (
+                              <tr key={cat._id} className={`${formData.categoryId === cat._id ? 'bg-blue-50' : 'hover:bg-gray-50'} ${cat.availableRoomsCount === 0 ? 'opacity-50' : ''}`}>
+                                <td className="py-4 px-6 text-sm font-medium" style={{ color: 'hsl(45, 100%, 20%)' }}>
+                                  {cat.name || 'Unknown'}
+                                  {cat.availableRoomsCount === 0 && <span className="text-red-500 text-xs ml-2">(No available rooms)</span>}
+                                </td>
+                                <td className="py-4 px-6 text-sm" style={{ color: 'hsl(45, 100%, 40%)' }}>
+                                  {`${cat.availableRoomsCount || 0} of ${cat.totalRooms || 0} available`}
+                                </td>
+                                <td className="py-4 px-6 text-sm">
+                                  <Button
+                                    type="button"
+                                    onClick={() => handleCategoryCardClick(cat._id)}
+                                    disabled={cat.availableRoomsCount === 0}
+                                    className="px-3 py-1 rounded-md transition-colors"
+                                    variant={formData.categoryId === cat._id ? "default" : "outline"}
+                                  >
+                                    {cat.availableRoomsCount === 0 ? 'Unavailable' : formData.categoryId === cat._id ? 'Selected' : 'Select'}
+                                  </Button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <p className="text-gray-500 col-span-full">No categories found. Please check availability first.</p>
+                    )}
+                  </div>
+                )}
+
+                {formData.categoryId && hasCheckedAvailability && (
+                  <div className="mt-6">
+                    <h3 className="text-lg font-medium mb-2 text-gray-700">Select Rooms ({getCategoryName(formData.categoryId)})</h3>
+                    <p className="text-sm text-gray-500 mb-2">Available rooms: {roomsForSelectedCategory.length}</p>
+                    {roomsForSelectedCategory.length > 0 ? (
+                      <div className="overflow-x-auto">
+                        <table className="min-w-full rounded-xl shadow-sm" style={{ backgroundColor: 'hsl(45, 100%, 95%)', border: '1px solid hsl(45, 100%, 85%)' }}>
+                          <thead style={{ backgroundColor: 'hsl(45, 100%, 90%)' }}>
+                            <tr>
+                              <th className="py-3 px-6 text-left text-xs font-semibold uppercase tracking-wider" style={{ color: 'hsl(45, 100%, 20%)' }}>Action</th>
+                              <th className="py-3 px-6 text-left text-xs font-semibold uppercase tracking-wider" style={{ color: 'hsl(45, 100%, 20%)' }}>Room Number</th>
+                              <th className="py-3 px-6 text-left text-xs font-semibold uppercase tracking-wider" style={{ color: 'hsl(45, 100%, 20%)' }}>Room Name</th>
+                              <th className="py-3 px-6 text-left text-xs font-semibold uppercase tracking-wider" style={{ color: 'hsl(45, 100%, 20%)' }}>Price/Night</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y" style={{ borderColor: 'hsl(45, 100%, 90%)' }}>
+                            {roomsForSelectedCategory.map(room => (
+                              <tr 
+                                key={room._id} 
+                                className={`cursor-pointer ${selectedRooms.some(r => r._id === room._id) ? 'bg-blue-50' : 'hover:bg-gray-50'}`}
+                                onClick={() => handleRoomSelection(room)}
+                              >
+                                <td className="py-4 px-6 text-sm">
+                                  <Button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleRoomSelection(room);
+                                    }}
+                                    className="px-3 py-1 rounded-md transition-colors"
+                                    style={{
+                                      backgroundColor: selectedRooms.some(r => r._id === room._id)
+                                        ? 'hsl(0, 60%, 50%)'
+                                        : 'hsl(120, 60%, 50%)',
+                                      color: 'white'
+                                    }}
+                                  >
+                                    {selectedRooms.some(r => r._id === room._id) ? 'Remove' : 'Add'}
+                                  </Button>
+                                </td>
+                                <td className="py-4 px-6 text-sm font-medium" style={{ color: 'hsl(45, 100%, 20%)' }}>{room.room_number || 'N/A'}</td>
+                                <td className="py-4 px-6 text-sm" style={{ color: 'hsl(45, 100%, 40%)' }}>{room.title || 'N/A'}</td>
+                                <td className="py-4 px-6 text-sm font-semibold" style={{ color: 'hsl(45, 100%, 20%)' }}>₹{room.price || 0}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <p className="text-gray-500">No rooms available for this category.</p>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              {/* Stay Information Section */}
+              <section className="space-y-4">
+                <div className="flex items-center space-x-3">
+                  <div className="p-2 rounded-full" style={{backgroundColor: 'hsl(45, 100%, 85%)'}}>
+                    <FaHotel className="text-lg" style={{color: 'hsl(45, 43%, 58%)'}} />
+                  </div>
+                  <h2 className="text-xl font-semibold" style={{color: 'hsl(45, 100%, 20%)'}}>
+                    Stay Information
+                  </h2>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="numberOfRooms">Number of Rooms</Label>
+                    <Input
+                      id="numberOfRooms"
+                      name="numberOfRooms"
+                      type="number"
+                      min="1"
+                      value={formData.numberOfRooms}
+                      onChange={handleChange}
+                      readOnly
+                      className="bg-gray-200"
+                    />
+                    {selectedRooms.length > 0 && (
+                      <div className="space-y-2">
+                        <p className="text-sm text-gray-600">
+                          Selected: {selectedRooms.map(r => r.room_number).join(', ')}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {selectedRooms.map(room => (
+                            <div key={room._id} className="flex items-center bg-blue-100 px-3 py-1 rounded-full text-sm">
+                              <span className="mr-2">Room {room.room_number}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleRoomSelection(room)}
+                                className="text-red-600 hover:text-red-800 font-bold"
+                                title="Remove room"
+                              >
+                                ×
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {/* Room Rate Editing */}
+                    <div className="space-y-2 mt-4">
+                      <h4 className="font-medium text-gray-700">Room Rates</h4>
+                      <div className="grid gap-3">
+                        {selectedRooms.map(room => (
+                          <div key={room._id} className="flex items-center justify-between p-3 bg-gray-50 rounded">
+                            <span className="font-medium">Room {room.room_number}</span>
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm text-gray-500">₹</span>
+                              <Input
+                                type="text"
+                                inputMode="numeric"
+                                pattern="[0-9]*"
+                                value={room.customPrice !== undefined ? room.customPrice : ''}
+                                onChange={(e) => {
+                                  const value = e.target.value;
+                                  if (value === '' || /^\d+$/.test(value)) {
+                                    const newPrice = value === '' ? '' : Number(value);
+                                    setSelectedRooms(prev => 
+                                      prev.map(r => 
+                                        r._id === room._id 
+                                          ? { ...r, customPrice: newPrice }
+                                          : r
+                                      )
+                                    );
+                                  }
+                                }}
+                                className="w-24 text-sm"
+                              />
+                              <span className="text-sm text-gray-500">/night</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="extraBedCharge">Extra Bed Charge per Day (₹)</Label>
+                    <Input
+                      id="extraBedCharge"
+                      name="extraBedCharge"
+                      type="number"
+                      min="0"
+                      value={formData.extraBedCharge || 0}
+                      onChange={handleChange}
+                      placeholder="Enter extra bed charge per day"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="planPackage">Package Plan</Label>
+                    <Input
+                      id="planPackage"
+                      name="planPackage"
+                      value={formData.planPackage}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="timeIn">Check-in Time</Label>
+                    <Input
+                      id="timeIn"
+                      name="timeIn"
+                      type="time"
+                      value={formData.timeIn}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="timeOut">Check-out Time</Label>
+                    <Input
+                      id="timeOut"
+                      name="timeOut"
+                      type="time"
+                      value={formData.timeOut}
+                      onChange={handleChange}
+                      disabled
+                    />
+                  </div>
+                  <div className="space-y-2 col-span-1 md:col-span-2">
+                    <Label htmlFor="arrivedFrom">Arrival From</Label>
+                    <Input
+                      id="arrivedFrom"
+                      name="arrivedFrom"
+                      value={formData.arrivedFrom}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2 col-span-1 md:col-span-2">
+                    <Label htmlFor="purposeOfVisit">Purpose of Visit</Label>
+                    <Input
+                      id="purposeOfVisit"
+                      name="purposeOfVisit"
+                      value={formData.purposeOfVisit}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="status">Status</Label>
+                    <Select
+                      id="status"
+                      name="status"
+                      value={formData.status}
+                      onChange={handleChange}
+                    >
+                      <option value="Booked">Booked</option>
+                      <option value="Checked In">Checked In</option>
+                      <option value="Checked Out">Checked Out</option>
+                      <option value="Cancelled">Cancelled</option>
+                    </Select>
+                  </div>
+                  {/* Room-specific guest details */}
+                  {formData.roomGuestDetails && formData.roomGuestDetails.length > 0 && (
+                    <div className="space-y-4 col-span-full">
+                      <h3 className="text-lg font-medium text-gray-700">Guest Details per Room</h3>
+                      <div className="grid gap-4">
+                        {formData.roomGuestDetails.map((roomGuest, index) => (
+                          <div key={roomGuest.roomNumber} className="border rounded-lg p-4 bg-gray-50">
+                            <h4 className="font-medium text-gray-800 mb-3">Room {roomGuest.roomNumber}</h4>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                              <div className="space-y-2">
+                                <Label htmlFor={`room-${roomGuest.roomNumber}-adults`}>Adults</Label>
+                                <Input
+                                  id={`room-${roomGuest.roomNumber}-adults`}
+                                  type="number"
+                                  min="1"
+                                  value={roomGuest.adults}
+                                  onChange={(e) => handleRoomGuestChange(roomGuest.roomNumber, 'adults', e.target.value)}
+                                />
+                              </div>
+                              <div className="space-y-2">
+                                <Label htmlFor={`room-${roomGuest.roomNumber}-children`}>Children</Label>
+                                <Input
+                                  id={`room-${roomGuest.roomNumber}-children`}
+                                  type="number"
+                                  min="0"
+                                  value={roomGuest.children}
+                                  onChange={(e) => handleRoomGuestChange(roomGuest.roomNumber, 'children', e.target.value)}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {/* Room Rates */}
+                  {selectedRooms.length > 0 && (
+                    <div className="space-y-4 col-span-full">
+                      <h3 className="text-lg font-medium text-gray-700">Room Rates (Per Night)</h3>
+                      <div className="grid gap-4">
+                        {selectedRooms.map((room, index) => (
+                          <div key={room._id} className="border rounded-lg p-4 bg-blue-50">
+                            <h4 className="font-medium text-gray-800 mb-3">Room {room.room_number}</h4>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                              <div className="space-y-2">
+                                <Label htmlFor={`room-rate-${room.room_number}`}>Rate per Night (₹)</Label>
+                                <Input
+                                  id={`room-rate-${room.room_number}`}
+                                  type="text"
+                                  inputMode="numeric"
+                                  pattern="[0-9]*"
+                                  value={room.customPrice !== undefined ? room.customPrice : ''}
+                                  onChange={(e) => {
+                                    const value = e.target.value;
+                                    if (value === '' || /^\d+$/.test(value)) {
+                                      const newPrice = value === '' ? '' : Number(value);
+                                      setSelectedRooms(prev => 
+                                        prev.map(r => 
+                                          r._id === room._id 
+                                            ? { ...r, customPrice: newPrice }
+                                            : r
+                                        )
+                                      );
+                                    }
+                                  }}
+                                  placeholder="Enter rate per night"
+                                  className="w-full"
+                                />
+                              </div>
+                              <div className="space-y-2">
+                                <div className="flex items-center gap-2 mt-6">
+                                  <Checkbox
+                                    id={`extraBed-${room._id}`}
+                                    checked={room.extraBed || false}
+                                    onChange={(e) => {
+                                      setSelectedRooms(prev => 
+                                        prev.map(r => 
+                                          r._id === room._id 
+                                            ? { ...r, extraBed: e.target.checked }
+                                            : r
+                                        )
+                                      );
+                                    }}
+                                  />
+                                  <Label htmlFor={`extraBed-${room._id}`}>Extra Bed (₹{formData.extraBedCharge}/day)</Label>
+                                </div>
+                                {room.extraBed && (
+                                  <div className="bg-yellow-50 p-2 rounded border text-sm">
+                                    <div className="flex justify-between">
+                                      <span>Extra bed cost:</span>
+                                      <span>₹{(Number(formData.extraBedCharge || 0) * (formData.days || 1)).toLocaleString()}</span>
+                                    </div>
+                                    <div className="text-xs text-gray-600">
+                                      ₹{Number(formData.extraBedCharge || 0)} × {formData.days || 1} day(s)
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <div className="space-y-2 col-span-full">
+                    <Label htmlFor="remark">Remarks</Label>
+                    <textarea
+                      id="remark"
+                      name="remark"
+                      value={formData.remark}
+                      onChange={handleChange}
+                      className="flex w-full rounded-md bg-transparent px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 disabled:cursor-not-allowed disabled:opacity-50"
+                      style={{ border: '1px solid hsl(45, 100%, 85%)', color: 'hsl(45, 100%, 20%)' }}
+                      rows="3"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              {/* Payment Info Section */}
+              <section className="space-y-4">
+                <div className="flex items-center space-x-3">
+                  <div className="p-2 rounded-full" style={{backgroundColor: 'hsl(45, 100%, 85%)'}}>
+                    <FaCreditCard className="text-lg" style={{color: 'hsl(45, 43%, 58%)'}} />
+                  </div>
+                  <h2 className="text-xl font-semibold" style={{color: 'hsl(45, 100%, 20%)'}}>
+                    Payment Details
+                  </h2>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  <div className="space-y-2">
+                    <Label htmlFor="rate">Total Rate</Label>
+                    <Input
+                      id="rate"
+                      name="rate"
+                      type="number"
+                      value={formData.rate}
+                      readOnly
+                      className="bg-gray-100"
+                    />
+                    <p className="text-xs text-gray-500">Calculated from room rates × days</p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="cgstRate">CGST Rate (%)</Label>
+                    <Input
+                      id="cgstRate"
+                      name="cgstRate"
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="50"
+                      value={formData.cgstRate}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="sgstRate">SGST Rate (%)</Label>
+                    <Input
+                      id="sgstRate"
+                      name="sgstRate"
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="50"
+                      value={formData.sgstRate}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2 md:col-span-2 lg:col-span-3">
+                    <Label>Rate Breakdown</Label>
+                    <div className="bg-gray-50 p-3 rounded border">
+                      <div className="text-sm space-y-1">
+                        {(() => {
+                          const roomRate = selectedRooms.reduce((sum, room) => {
+                            const rate = room.customPrice !== undefined && room.customPrice !== '' && room.customPrice !== null
+                              ? Number(room.customPrice) 
+                              : (room.price || 0);
+                            return sum + rate;
+                          }, 0) * (formData.days || 1);
+                          const extraBedTotal = selectedRooms.reduce((sum, room) => {
+                            return sum + (room.extraBed ? (formData.extraBedCharge || 0) * (formData.days || 1) : 0);
+                          }, 0);
+                          const subtotal = roomRate + extraBedTotal;
+                          const cgstAmount = subtotal * (Number(formData.cgstRate || 0) / 100);
+                          const sgstAmount = subtotal * (Number(formData.sgstRate || 0) / 100);
+                          const totalWithTax = subtotal + cgstAmount + sgstAmount;
+                          
+                          return (
+                            <>
+                              <div className="flex justify-between">
+                                <span>Room Cost ({formData.days} days):</span>
+                                <span>₹{roomRate.toFixed(2)}</span>
+                              </div>
+                              {extraBedTotal > 0 && (
+                                <div className="flex justify-between">
+                                  <span>Extra Beds ({selectedRooms.filter(r => r.extraBed).length} beds × {formData.days} days × ₹{formData.extraBedCharge || 0}):</span>
+                                  <span>₹{extraBedTotal.toFixed(2)}</span>
+                                </div>
+                              )}
+                              <hr className="my-1" />
+                              <div className="flex justify-between font-medium">
+                                <span>Subtotal:</span>
+                                <span>₹{subtotal.toFixed(2)}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span>CGST ({Number(formData.cgstRate || 0)}%):</span>
+                                <span>₹{cgstAmount.toFixed(2)}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span>SGST ({Number(formData.sgstRate || 0)}%):</span>
+                                <span>₹{sgstAmount.toFixed(2)}</span>
+                              </div>
+                              <hr className="my-1" />
+                              <div className="flex justify-between font-semibold">
+                                <span>Total with Tax:</span>
+                                <span>₹{totalWithTax.toFixed(2)}</span>
+                              </div>
+                            </>
+                          );
+                        })()}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="paymentMode">Payment Mode</Label>
+                    <Select
+                      id="paymentMode"
+                      name="paymentMode"
+                      value={formData.paymentMode}
+                      onChange={handleChange}
+                    >
+                      <option value="">Select Payment Mode</option>
+                      <option value="Cash">Cash</option>
+                      <option value="Card">Card</option>
+                      <option value="UPI">UPI</option>
+                      <option value="Bank Transfer">Bank Transfer</option>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="paymentStatus">Payment Status</Label>
+                    <Select
+                      id="paymentStatus"
+                      name="paymentStatus"
+                      value={formData.paymentStatus}
+                      onChange={handleChange}
+                    >
+                      <option value="Pending">Pending</option>
+                      <option value="Paid">Paid</option>
+                      <option value="Failed">Failed</option>
+                      <option value="Partial">Partial</option>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="discountPercent">Discount (%)</Label>
+                    <Input
+                      id="discountPercent"
+                      name="discountPercent"
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={formData.discountPercent}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  <div className="space-y-2 col-span-full">
+                    <Label htmlFor="billingInstruction">Billing Instruction</Label>
+                    <textarea
+                      id="billingInstruction"
+                      name="billingInstruction"
+                      value={formData.billingInstruction}
+                      onChange={handleChange}
+                      className="flex w-full rounded-md bg-transparent px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 disabled:cursor-not-allowed disabled:opacity-50"
+                      style={{ border: '1px solid hsl(45, 100%, 85%)', color: 'hsl(45, 100%, 20%)' }}
+                      rows="3"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              <div className="mt-8 flex flex-col sm:flex-row justify-center gap-4">
+                <Button
+                  type="button"
+                  onClick={() => navigate('/booking')}
+                  variant="outline"
+                  className="px-8 py-3 font-semibold rounded-lg shadow-md transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 w-full sm:w-auto"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  className="px-8 py-3 font-semibold rounded-lg shadow-md transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 w-full sm:w-auto"
+                >
+                  Update Booking
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+};
+
+export default EditBookingForm;
